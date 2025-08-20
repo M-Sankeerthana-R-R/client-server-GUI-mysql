@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Activity Logs</title>
+  <style>
+    body { background:#121212;color:#e0e0e0;font-family:Arial;padding:20px; }
+    table { width:100%; border-collapse:collapse; margin-bottom:20px; }
+    th, td { padding:8px; border-bottom:1px solid #2a2a2a; text-align:left; }
+    pre { white-space: pre-wrap; margin:0; }
+    a { color:#00bfff; }
+  </style>
+</head>
+<body>
+  <h1>Activity Logs</h1>
+  <p><a href="/">Back to Dashboard</a> | <a href="/download">Download CSV</a></p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Timestamp</th>
+        <th>ClientID</th>
+        <th>QueryType</th>
+        <th>Query</th>
+        <th>ExecutionTime</th>
+        <th>SlowQuery</th>
+        <th>Result</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in logs %}
+        <tr>
+          <td>{{ row.Timestamp }}</td>
+          <td>{{ row.ClientID }}</td>
+          <td>{{ row.QueryType }}</td>
+          <td><pre>{{ row.Query }}</pre></td>
+          <td>{{ row.ExecutionTime }}</td>
+          <td>{{ row.SlowQuery }}</td>
+          <td><pre>{{ row.Result }}</pre></td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</body>
+</html>

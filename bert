@@ -1,0 +1,130 @@
+import torch
+import torch.nn as nn
+
+# -------------------- Custom Multi-Head Attention -------------------- #
+class MultiHeadAttentionBlock(nn.Module):
+    def _init_(self, hidden_size, num_heads):
+        super()._init_()
+        assert hidden_size % num_heads == 0
+        self.num_heads = num_heads
+        self.head_dim = hidden_size // num_heads
+
+        self.q_proj = nn.Linear(hidden_size, hidden_size)
+        self.k_proj = nn.Linear(hidden_size, hidden_size)
+        self.v_proj = nn.Linear(hidden_size, hidden_size)
+        self.out_proj = nn.Linear(hidden_size, hidden_size)
+
+        self.ln = nn.LayerNorm(hidden_size)
+        self.dropout = nn.Dropout(0.1)
+
+    def forward(self, x, mask=None):
+        # B, T, H = x.shape
+        batch_size, seq_len, hidden_size = x.shape
+        Q = self.q_proj(x).view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)
+        # WHAT ABOVE LINE DOES:-
+        # (batch_size, seq_len, hidden_size) --> (batch_size, seq_len, num_heads, head_dim) [DONE BY .view] --> (batch_size, seq_len, hidden_size)
+        # (1,6,4) ---> (1,6,2,2) --> (1,2,6,2)
+        K = self.k_proj(x).view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)
+        V = self.v_proj(x).view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)
+        # Q,K,V --> (1, 2, 6, 2)
+        print( K.transpose(-2, -1).shape)
+        attn_scores = torch.matmul(Q, K.transpose(-2, -1)) / (self.head_dim ** 0.5) # (1, 2, 6, 6)
+
+        if mask is not None:
+            mask = mask.unsqueeze(1).unsqueeze(2)  # (B, 1, 1, T)
+            attn_scores = attn_scores.masked_fill(mask == 0, -1e9)
+
+        attn_weights = torch.softmax(attn_scores, dim=-1)
+        attn_output = torch.matmul(attn_weights, V)  # (B, heads, T, head_dim)
+
+        attn_output = attn_output.transpose(1, 2).contiguous().view(batch_size, seq_len, hidden_size)
+        output = self.out_proj(attn_output)
+        return self.ln(x + self.dropout(output))
+
+# -------------------- Simplified Feed-Forward Block -------------------- #
+class FeedForwardBlock(nn.Module):
+    def _init_(self, hidden_size):
+        super()._init_()
+        self.linear1 = nn.Linear(hidden_size, hidden_size)
+        self.linear2 = nn.Linear(hidden_size, hidden_size)
+        self.ln = nn.LayerNorm(hidden_size)
+        self.dropout = nn.Dropout(0.1)
+
+    def forward(self, x):
+        ff = self.linear2(self.linear1(x))
+        return self.ln(x + self.dropout(ff))
+
+# -------------------- Custom BERT for QA + Program -------------------- #
+class BertForQAP(nn.Module):
+    def _init_(self, vocab_size=30522, hidden_size=768, num_heads=12, num_layers=12, num_programs=10, max_length=512):
+        super()._init_()
+        self.word_embeddings = nn.Embedding(vocab_size, hidden_size)
+        self.position_embeddings = nn.Embedding(max_length, hidden_size)
+        self.token_type_embeddings = nn.Embedding(2, hidden_size)
+        self.layer_norm = nn.LayerNorm(hidden_size)
+        self.dropout = nn.Dropout(0.1)
+
+        self.attn_layers = nn.ModuleList([MultiHeadAttentionBlock(hidden_size, num_heads) for _ in range(num_layers)])
+        self.ff_layers = nn.ModuleList([FeedForwardBlock(hidden_size) for _ in range(num_layers)])
+
+        self.qa_outputs = nn.Linear(hidden_size, 2)
+        self.program_classifier = nn.Linear(hidden_size, num_programs)
+
+    def forward(self, input_ids, attention_mask=None, token_type_ids=None,
+                start_positions=None, end_positions=None, program_label=None):
+        B, T = input_ids.size()
+        position_ids = torch.arange(T, dtype=torch.long, device=input_ids.device).unsqueeze(0).expand(B, T)
+
+        if token_type_ids is None:
+            token_type_ids = torch.zeros_like(input_ids)
+
+        x = self.word_embeddings(input_ids) + self.position_embeddings(position_ids) + self.token_type_embeddings(token_type_ids)
+        # print("\nINPUT EMBEDDING")
+        # print(x)
+
+        x = self.layer_norm(x)
+        x = self.dropout(x)
+        #Entering Encoder
+        for attn, ff in zip(self.attn_layers, self.ff_layers):
+            x = attn(x, attention_mask)
+            x = ff(x)
+        # print("\nENCODER OUTPUT")
+        # print(x)
+
+        qa_logits = self.qa_outputs(x)
+        # print("QA LOGITS\n")
+        # print(qa_logits)
+        start_logits = qa_logits[..., 0]
+        end_logits = qa_logits[..., 1]
+
+        cls_output = x[:, 0, :]
+        # print("CLS OUTPUT\n")
+        # print(cls_output)
+        program_logits = self.program_classifier(cls_output)
+        # print("\nPROGRAM LOGITS")
+        # print(program_logits)
+
+        loss = None
+        if start_positions is not None and end_positions is not None:
+            loss_fn = nn.CrossEntropyLoss(ignore_index=-1)
+            start_loss = loss_fn(start_logits, start_positions)
+            end_loss = loss_fn(end_logits, end_positions)
+            # qa_loss = (start_loss + end_loss) / 2
+            qa_loss = (start_loss + end_loss)
+
+            if program_label is not None:
+                program_loss = loss_fn(program_logits, program_label)
+                loss = qa_loss + program_loss
+            else:
+                loss = qa_loss
+
+        return {
+            "loss": loss,
+            "start_logits": start_logits,
+            "end_logits": end_logits,
+            "program_logits": program_logits
+        } if loss is not None else {
+            "start_logits": start_logits,
+            "end_logits": end_logits,
+            "program_logits": program_logits
+        }

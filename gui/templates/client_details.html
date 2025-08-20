@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Client {{ client_id }} Details</title>
+  <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+  <style>
+    body { background:#121212; color:#e0e0e0; font-family: Arial, sans-serif; padding:20px; }
+    .card { background:#1e1e1e; padding:12px; border-radius:8px; margin-bottom:12px; }
+    table { width:100%; border-collapse:collapse; color:#e0e0e0; }
+    th, td { padding:8px; border-bottom:1px solid #2a2a2a; text-align:left; }
+    a { color:#00bfff; }
+  </style>
+</head>
+<body>
+  <h1>Client {{ client_id }} Details</h1>
+
+  <div class="card">
+    <p><strong>Total Queries:</strong> {{ total_queries }}</p>
+    <p><strong>Slow Queries:</strong> {{ slow_queries }}</p>
+  </div>
+
+  <div id="changeChart" style="width:400px;height:350px;" class="card"></div>
+
+  <script>
+    Plotly.newPlot('changeChart', [{
+      labels: ['DB Changes', 'View Only'],
+      values: [{{ change_count }}, {{ view_count }}],
+      type: 'pie'
+    }], {title:'Change vs View Queries', paper_bgcolor:'#1e1e1e', font:{color:'#e0e0e0'}});
+  </script>
+
+  <h2>Executed Queries (most recent first)</h2>
+  <div class="card">
+    <table>
+      <thead>
+        <tr><th>Timestamp</th><th>Query</th><th>Result</th></tr>
+      </thead>
+      <tbody>
+        {% for q in queries %}
+          <tr>
+            <td>{{ q.Timestamp }}</td>
+            <td><pre style="white-space:pre-wrap;color:#e0e0e0;">{{ q.Query }}</pre></td>
+            <td><pre style="white-space:pre-wrap;color:#e0e0e0;">{{ q.Result }}</pre></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <p><a href="/">Back to Dashboard</a></p>
+</body>
+</html>
